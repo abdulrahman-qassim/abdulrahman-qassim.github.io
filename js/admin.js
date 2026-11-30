@@ -4,6 +4,7 @@
   var KEY = 'aq_gh_token';
   var ITEMS = 'li, .aq-tags span, .aq-card, figure, .aq-stats > div, .aq-btns > a, .aq-chip, .aq-sec, .aq-cv > *, img.aq-photo';
   var TEXT = 'h1,h2,h3,p,li,b,i,span,figcaption,a.aq-btn,.aq-cv-sub';
+  var VER = '3';
   var active = false, sel = null, pending = {}, bar, msg, dirty = false;
 
   function el(tag, attrs, html) {
@@ -65,7 +66,10 @@
   }
   function insertAfterSel(node, fallbackParent) {
     var host = sel && (sel.closest('.aq-sec') || sel.closest('.aq-cv'));
-    if (sel && sel.matches('.aq-sec')) { sel.appendChild(node); }
+    if (sel && sel.matches('.aq-sec, .aq-cv')) {
+      var ab = sel.querySelector(':scope > .aqa-secadd');
+      if (ab) sel.insertBefore(node, ab); else sel.appendChild(node);
+    }
     else if (sel && host) { var t = topBlock(sel); t.parentNode.insertBefore(node, t.nextSibling); }
     else { fallbackParent().appendChild(node); }
     makeEditable(node);
@@ -84,7 +88,9 @@
       var url = prompt('رابط الزر (مثلا https://... او mailto:... او tel:+20...)', 'https://');
       if (url === null) return;
       var a = el('a', { class: 'aq-btn aq-glass', href: url.trim() }, 'زر جديد');
-      if (sel && sel.closest('.aq-btns')) {
+      var wrap = sel && sel.matches('.aq-sec') ? sel.querySelector('.aq-btns') : null;
+      if (wrap) { wrap.appendChild(a); makeEditable(a); dirty = true; select(a); }
+      else if (sel && sel.closest('.aq-btns')) {
         var b = sel.closest('.aq-btns > *') || sel;
         b.parentNode.insertBefore(a, b.nextSibling); makeEditable(a); dirty = true; select(a);
       } else {
@@ -112,7 +118,7 @@
         if (ref) nav.insertBefore(link, ref.nextSibling); else nav.appendChild(link);
         link.addEventListener('click', function (e) { e.preventDefault(); sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
       }
-      makeEditable(sec); dirty = true; select(sec);
+      makeEditable(sec); dirty = true; select(sec); ensureSecAdds();
       sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
       say('اتضاف قسم جديد وله زر في القايمة فوق. اكتب العنوان والنص.');
     },
@@ -125,6 +131,26 @@
       c.scrollIntoView({ behavior: 'smooth', block: 'center' });
       say('اتضاف مشروع جديد. عدّل عليه.');
     },
+    skill: function () {
+      var g = document.querySelector('#skills .aq-grid');
+      if (!g) { say('مفيش قسم مهارات.'); return; }
+      var c = el('div', { class: 'aq-card' }, '<h3>اسم المجموعة</h3><div class="aq-tags"><span>مهارة</span><span>مهارة</span></div>');
+      g.appendChild(c); makeEditable(c); dirty = true; select(c);
+      c.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      say('اتضافت مجموعة مهارات. لإضافة مهارة جوّاها: اضغط على مهارة ثم ➕ نسخ/اضافة.');
+    },
+    cvline: function () {
+      var cv = document.querySelector('.aq-cv');
+      var p = el('p', {}, 'سطر جديد');
+      cv.insertBefore(p, cv.querySelector(':scope > .aqa-secadd')); makeEditable(p); dirty = true; select(p);
+      p.scrollIntoView({ behavior: 'smooth', block: 'center' }); say('اتضاف سطر. اكتب عليه.');
+    },
+    cvhead: function () {
+      var cv = document.querySelector('.aq-cv');
+      var h = el('h2', {}, 'عنوان جديد');
+      cv.insertBefore(h, cv.querySelector(':scope > .aqa-secadd')); makeEditable(h); dirty = true; select(h);
+      h.scrollIntoView({ behavior: 'smooth', block: 'center' }); say('اتضاف عنوان. اكتب عليه.');
+    },
     job: function () {
       var l = document.querySelector('#experience .aq-list');
       if (!l) { say('مفيش قسم خبرة.'); return; }
@@ -135,6 +161,31 @@
     }
   };
   var pickFor = 'replace';
+
+  var SECADD = { about: ['text', 'نص'], experience: ['job', 'خبرة'], skills: ['skill', 'مجموعة مهارات'],
+    projects: ['project', 'مشروع'], portfolio: ['image', 'صورة'], contact: ['button', 'زر / رابط'] };
+  function ensureSecAdds() {
+    document.querySelectorAll('.aqa-secadd').forEach(function (b) { if (!b.__ok) b.remove(); });
+    document.querySelectorAll('#home .aq-sec').forEach(function (sec) {
+      var k = SECADD[sec.id] || ['text', 'نص'];
+      mk(sec, k[0], 'إضافة ' + k[1]);
+    });
+    var cv = document.querySelector('.aq-cv');
+    if (cv) { mk(cv, 'cvline', 'إضافة سطر نص'); mk(cv, 'cvhead', 'إضافة عنوان'); }
+  }
+  function mk(host, action, label) {
+    var b = el('button', { 'data-aqa': '1', class: 'aqa-secadd', type: 'button' });
+    b.textContent = '➕ ' + label;
+    b.style.cssText = 'display:block;margin:18px auto 4px;padding:12px 18px;border:0;border-radius:12px;background:#e0572b;color:#fff;font:bold 15px Arial,sans-serif;direction:rtl;cursor:pointer';
+    b.__ok = true;
+    b.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      select(host.matches('.aq-cv') ? null : host);
+      if (host.matches('.aq-cv')) sel = host;
+      ADD[action]();
+    });
+    host.appendChild(b);
+  }
 
   function addMenu() {
     var d = el('div', { id: 'aqa-dlg', 'data-aqa': '1' });
@@ -166,7 +217,7 @@
       document.getElementById('aqa-img').disabled = !hasImg(sel);
       document.getElementById('aqa-lnk').disabled = !(sel.matches('a') || sel.querySelector('a'));
     }
-    document.getElementById('aqa-sel').textContent = sel ? 'محدد: ' + (sel.tagName.toLowerCase()) : 'اضغط على اي عنصر لتحديده';
+    document.getElementById('aqa-sel').textContent = (sel ? 'محدد: ' + (sel.tagName.toLowerCase()) : 'اضغط على اي عنصر لتحديده') + '  |  نسخة ' + VER;
   }
 
   function pickNode(target) {
@@ -180,6 +231,7 @@
     css();
     document.body.classList.add('aq-editing');
     makeEditable(document);
+    ensureSecAdds();
     bar = el('div', { id: 'aqa-bar', 'data-aqa': '1' });
     bar.innerHTML =
       '<div id="aqa-msg"></div><div id="aqa-sel" style="margin:2px 4px;font-size:13px"></div>' +
@@ -193,7 +245,7 @@
     document.body.appendChild(bar);
     msg = document.getElementById('aqa-msg');
     refresh();
-    say('وضع التعديل شغال. اكتب مباشرة على النص.');
+    say('وضع التعديل شغال (نسخة ' + VER + '). اكتب على النص، او اضغط ➕ اخر كل قسم.');
 
     document.addEventListener('click', function (e) {
       if (!active || e.target.closest('[data-aqa]')) return;
@@ -224,9 +276,10 @@
       if (!sel) return;
       var c = sel.cloneNode(true);
       c.classList.remove('aq-sel');
+      c.querySelectorAll('.aqa-secadd').forEach(function (b) { b.remove(); });
       if (c.id) c.removeAttribute('id');
       sel.parentNode.insertBefore(c, sel.nextSibling);
-      dirty = true; select(c);
+      dirty = true; select(c); ensureSecAdds();
       say('اتعمل نسخة. عدّل عليها.');
     };
     document.getElementById('aqa-del').onclick = function () {
@@ -255,7 +308,9 @@
       pickFor = 'replace';
       var fig = el('figure', {}, '<img alt=""><figcaption><b>عنوان الصورة</b><span>وصف الصورة</span></figcaption>');
       img = fig.querySelector('img');
-      if (sel && sel.closest('.aq-sheets')) {
+      var sh = sel && sel.matches('.aq-sec') ? sel.querySelector('.aq-sheets') : null;
+      if (sh) { sh.appendChild(fig); makeEditable(fig); select(fig); }
+      else if (sel && sel.closest('.aq-sheets')) {
         var f0 = sel.closest('figure') || sel;
         f0.parentNode.insertBefore(fig, f0.nextSibling); makeEditable(fig); select(fig);
       } else {
