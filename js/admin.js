@@ -4,7 +4,7 @@
   var KEY = 'aq_gh_token';
   var ITEMS = 'li, .aq-tags span, .aq-card, figure, .aq-stats > div, .aq-btns > a, .aq-chip, .aq-sec, .aq-cv > *, img.aq-photo';
   var TEXT = 'h1,h2,h3,p,li,b,i,span,figcaption,a.aq-btn,.aq-cv-sub';
-  var VER = '5';
+  var VER = '6';
   var active = false, sel = null, pending = {}, bar, msg, dirty = false;
 
   function el(tag, attrs, html) {
@@ -35,19 +35,46 @@
 
   function say(t) { if (msg) msg.textContent = t; }
 
+  var TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new?name=Portfolio+editor&description=Edit+my+portfolio+site+from+the+admin+panel&target_name=abdulrahman-qassim&expires_in=365&contents=write&metadata=read';
+  function cleanToken(v) {
+    v = (v || '').replace(/[\s\u200b-\u200f\u202a-\u202e\ufeff]+/g, '');
+    v = v.replace(/^bearer/i, '').replace(/^token(?=[A-Za-z0-9_])/i, '').replace(/^["'`]+|["'`]+$/g, '');
+    return v;
+  }
+  async function verifyToken(t) {
+    var r;
+    try { r = await fetch('https://api.github.com/repos/' + REPO, { headers: { Authorization: 'Bearer ' + t, Accept: 'application/vnd.github+json' } }); }
+    catch (e) { return { ok: false, msg: 'مفيش اتصال بالنت او GitHub مش بيرد.' }; }
+    if (r.status === 401) return { ok: false, msg: 'المفتاح غلط او منتهي (401). انسخه تاني كامل.' };
+    if (r.status === 404 || r.status === 403) return { ok: false, msg: 'المفتاح مش شايف الموقع (' + r.status + '). في صفحة GitHub اختار "Only select repositories" وبعدين اختار abdulrahman-qassim.github.io قبل Generate.' };
+    if (!r.ok) return { ok: false, msg: 'GitHub رد بخطأ (' + r.status + ').' };
+    var j = await r.json();
+    if (j.permissions && j.permissions.push === false) return { ok: false, msg: 'المفتاح للقراءة بس. لازم Contents = Read and write.' };
+    return { ok: true, msg: 'المفتاح سليم ✅' };
+  }
+
   function tokenDialog(cb) {
     var d = el('div', { id: 'aqa-dlg', 'data-aqa': '1' });
-    d.innerHTML = '<div><b>وضع التعديل (لعبده بس)</b><p>الصق مفتاح GitHub مرة واحدة. بيتخزن في متصفحك انت بس.</p>' +
-      '<p style="font-size:13px">اعمل المفتاح من: github.com/settings/personal-access-tokens/new<br>Repository access: Only select repositories ← الموقع بس<br>Permissions ← Contents: Read and write</p>' +
-      '<input id="aqa-t" type="password" placeholder="github_pat_..." autocomplete="off"><button id="aqa-ok">حفظ ودخول</button><button id="aqa-no" style="background:#777">إلغاء</button></div>';
+    d.innerHTML = '<div><b>مفتاح التعديل (مرة واحدة بس)</b>' +
+      '<p style="font-size:14px;margin:6px 0">1) اضغط الزرار ده، واضغط Generate token في صفحة GitHub.<br>2) انسخ المفتاح (بيبدأ بـ github_pat_).<br>3) ارجع هنا والصقه واضغط تحقق.</p>' +
+      '<a id="aqa-open" href="' + TOKEN_URL + '" target="_blank" rel="noopener" style="display:block;text-align:center;background:#e0572b;color:#fff;border-radius:10px;padding:11px;text-decoration:none;font-weight:bold">🔑 افتح صفحة انشاء المفتاح</a>' +
+      '<input id="aqa-t" type="text" placeholder="الصق المفتاح هنا" autocomplete="off" autocapitalize="off" spellcheck="false">' +
+      '<div id="aqa-tm" style="font-size:13px;min-height:20px;color:#b3261e"></div>' +
+      '<button id="aqa-ok">تحقق وحفظ</button><button id="aqa-no" style="background:#777">إلغاء</button></div>';
     document.body.appendChild(d);
-    d.querySelector('#aqa-ok').onclick = function () {
-      var v = d.querySelector('#aqa-t').value.trim();
-      if (!v) return;
+    var inp = d.querySelector('#aqa-t'), tm = d.querySelector('#aqa-tm');
+    inp.addEventListener('input', function () { var c = cleanToken(inp.value); if (c !== inp.value) inp.value = c; });
+    d.querySelector('#aqa-ok').onclick = async function () {
+      var v = cleanToken(inp.value);
+      if (!v) { tm.textContent = 'الصق المفتاح الاول.'; return; }
+      tm.style.color = '#555'; tm.textContent = 'بتحقق...';
+      var r = await verifyToken(v);
+      if (!r.ok) { tm.style.color = '#b3261e'; tm.textContent = r.msg; return; }
       try { localStorage.setItem(KEY, v); } catch (e) {}
-      d.remove(); cb();
+      tm.style.color = '#2e7d32'; tm.textContent = r.msg;
+      setTimeout(function () { d.remove(); cb(); }, 700);
     };
-    d.querySelector('#aqa-no').onclick = function () { d.remove(); history.replaceState(null, '', location.pathname); };
+    d.querySelector('#aqa-no').onclick = function () { d.remove(); if (!active) history.replaceState(null, '', location.pathname); };
   }
 
   function makeEditable(root) {
@@ -383,12 +410,8 @@
     throw last;
   }
   async function checkAccess() {
-    var r = await fetch('https://api.github.com/repos/' + REPO, { headers: { Authorization: 'Bearer ' + tok(), Accept: 'application/vnd.github+json' } });
-    if (r.status === 401) throw new Error('المفتاح غلط او منتهي (401). اضغط "المفتاح" والصق واحد جديد.');
-    if (r.status === 404 || r.status === 403) throw new Error('المفتاح مش شايف الموقع (' + r.status + '). لازم تختار الموقع abdulrahman-qassim.github.io في Repository access، وContents = Read and write.');
-    if (!r.ok) throw await ghError(r, 'فحص المفتاح');
-    var j = await r.json();
-    if (j.permissions && j.permissions.push === false) throw new Error('المفتاح للقراءة بس. لازم Contents = Read and write.');
+    var r = await verifyToken(tok());
+    if (!r.ok) throw new Error(r.msg);
   }
 
   function buildHtml(paths) {
