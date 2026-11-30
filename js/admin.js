@@ -4,7 +4,7 @@
   var KEY = 'aq_gh_token';
   var ITEMS = 'li, .aq-tags span, .aq-card, figure, .aq-stats > div, .aq-btns > a, .aq-chip, .aq-sec, .aq-cv > *, img.aq-photo';
   var TEXT = 'h1,h2,h3,p,li,b,i,span,figcaption,a.aq-btn,.aq-cv-sub';
-  var VER = '4';
+  var VER = '5';
   var active = false, sel = null, pending = {}, bar, msg, dirty = false;
 
   function el(tag, attrs, html) {
@@ -240,7 +240,7 @@
       '<button id="aqa-dup">➕ نسخ/اضافة</button><button id="aqa-del" class="d">🗑 حذف</button>' +
       '<button id="aqa-img">🖼 صورة</button><button id="aqa-lnk">🔗 رابط</button><br>' +
       '<button id="aqa-save" class="g">💾 حفظ ونشر</button><button id="aqa-cv" class="x">CV / الرئيسية</button>' +
-      '<button id="aqa-key" class="x">المفتاح</button><button id="aqa-exit" class="x">خروج</button>' +
+      '<button id="aqa-undo" class="x">↩ تراجع</button><button id="aqa-key" class="x">المفتاح</button><button id="aqa-exit" class="x">خروج</button>' +
       '<input id="aqa-file" type="file" accept="image/*" style="display:none">';
     document.body.appendChild(bar);
     msg = document.getElementById('aqa-msg');
@@ -300,6 +300,7 @@
       dirty = false; location.href = location.pathname;
     };
     document.getElementById('aqa-save').onclick = save;
+    document.getElementById('aqa-undo').onclick = undo;
   }
 
   function loadImage(f) {
@@ -436,6 +437,38 @@
       await putWithRetry('index.html', { message: 'Edit site from admin panel', content: b64(html), sha: sha, branch: BRANCH }, 'الحفظ فشل');
       dirty = false;
       say('اتحفظ ✅ الموقع هيتحدث خلال حوالي دقيقة (حدّث الصفحة بعدها).');
+    } catch (e) {
+      say('❌ ' + (e.message || e));
+    }
+    btn.disabled = false;
+  }
+
+  async function undo() {
+    if (!tok()) { tokenDialog(undo); return; }
+    var btn = document.getElementById('aqa-undo'); btn.disabled = true;
+    try {
+      say('بدور على اخر نسخة...');
+      await checkAccess();
+      var r = await fetch('https://api.github.com/repos/' + REPO + '/commits?path=index.html&sha=' + BRANCH + '&per_page=3', { headers: { Authorization: 'Bearer ' + tok(), Accept: 'application/vnd.github+json' } });
+      if (!r.ok) throw await ghError(r, 'مقدرتش اجيب التاريخ');
+      var cs = await r.json();
+      if (cs.length < 2) throw new Error('مفيش نسخة قبل دي للتراجع.');
+      if (!/Edit site from admin panel/.test(cs[0].commit.message)) throw new Error('اخر نسخة منشورة مش من لوحة التعديل، فمفيش تعديل ليك للتراجع عنه.');
+      var when = new Date(cs[1].commit.author.date).toLocaleString('ar-EG');
+      if (!confirm('هترجع الموقع للنسخة اللي قبل اخر حفظ (' + when + '). الصور المرفوعة هتفضل في الملفات. تكمل؟')) { say('اتلغى.'); btn.disabled = false; return; }
+      var old = await api('index.html?ref=' + cs[1].sha);
+      if (!old.ok) throw await ghError(old, 'مقدرتش اقرا النسخة القديمة');
+      var oj = await old.json();
+      var raw = (oj.content || '').replace(/\s/g, '');
+      var txt = decodeURIComponent(escape(atob(raw)));
+      if (txt.indexOf('admin.js') < 0) throw new Error('النسخة القديمة من غير لوحة التعديل، فمش هرجع ليها عشان متفقدش التعديل.');
+      var cur = await api('index.html?ref=' + BRANCH);
+      if (!cur.ok) throw await ghError(cur, 'مقدرتش اقرا الصفحة');
+      var sha = (await cur.json()).sha;
+      await putWithRetry('index.html', { message: 'Edit site from admin panel (undo)', content: raw, sha: sha, branch: BRANCH }, 'التراجع فشل');
+      dirty = false;
+      say('اتعمل تراجع ✅ الموقع هيتحدث خلال دقيقة تقريبا. هعمل تحديث للصفحة...');
+      setTimeout(function () { location.href = location.pathname + '?v=' + Date.now() + '#admin'; }, 2500);
     } catch (e) {
       say('❌ ' + (e.message || e));
     }
