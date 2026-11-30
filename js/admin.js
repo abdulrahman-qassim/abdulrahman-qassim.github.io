@@ -49,6 +49,109 @@
     d.querySelector('#aqa-no').onclick = function () { d.remove(); history.replaceState(null, '', location.pathname); };
   }
 
+  function makeEditable(root) {
+    var list = [];
+    if (root.matches && root.matches(TEXT)) list.push(root);
+    root.querySelectorAll('.aq-page ' + TEXT.split(',').join(',.aq-page ')).forEach(function (n) { list.push(n); });
+    list.forEach(function (n) {
+      if (n.closest('.aq-nav') || n.closest('[data-aqa]')) return;
+      n.setAttribute('contenteditable', 'true');
+    });
+  }
+
+  function topBlock(n) {
+    while (n && n.parentElement && !n.parentElement.matches('.aq-sec, .aq-cv, #home')) n = n.parentElement;
+    return n;
+  }
+  function insertAfterSel(node, fallbackParent) {
+    var host = sel && (sel.closest('.aq-sec') || sel.closest('.aq-cv'));
+    if (sel && sel.matches('.aq-sec')) { sel.appendChild(node); }
+    else if (sel && host) { var t = topBlock(sel); t.parentNode.insertBefore(node, t.nextSibling); }
+    else { fallbackParent().appendChild(node); }
+    makeEditable(node);
+    dirty = true; select(node);
+    node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  function slug() { return 's' + Date.now().toString(36); }
+
+  var ADD = {
+    text: function () {
+      insertAfterSel(el('p', { class: 'aq-lead' }, 'اكتب النص هنا'), function () { return document.querySelector('#about'); });
+      say('اتضاف نص جديد. اضغط عليه واكتب.');
+    },
+    image: function () { pickFor = 'image'; document.getElementById('aqa-file').click(); },
+    button: function () {
+      var url = prompt('رابط الزر (مثلا https://... او mailto:... او tel:+20...)', 'https://');
+      if (url === null) return;
+      var a = el('a', { class: 'aq-btn aq-glass', href: url.trim() }, 'زر جديد');
+      if (sel && sel.closest('.aq-btns')) {
+        var b = sel.closest('.aq-btns > *') || sel;
+        b.parentNode.insertBefore(a, b.nextSibling); makeEditable(a); dirty = true; select(a);
+      } else {
+        var w = el('div', { class: 'aq-btns' }); w.appendChild(a);
+        insertAfterSel(w, function () { return document.querySelector('#contact'); });
+        select(a);
+      }
+      say('اتضاف زر. اضغط عليه واكتب الاسم، وزر 🔗 رابط يغيّر الرابط.');
+    },
+    section: function () {
+      var name = prompt('اسم القسم الجديد (هيظهر في القايمة فوق)', 'قسم جديد');
+      if (!name) return;
+      var id = slug();
+      var sec = el('section', { id: id, class: 'aq-sec' }, '<p class="aq-label"></p><h2></h2><p class="aq-lead">اكتب نص القسم هنا</p>');
+      sec.querySelector('.aq-label').textContent = name;
+      sec.querySelector('h2').textContent = name;
+      var cur = sel && sel.closest('.aq-sec');
+      var after = cur && cur.id !== 'contact' ? cur : document.querySelector('#contact');
+      if (cur && cur.id !== 'contact') after.parentNode.insertBefore(sec, after.nextSibling);
+      else after.parentNode.insertBefore(sec, after);
+      var nav = document.querySelector('#home .aq-nav');
+      if (nav) {
+        var link = el('a', { href: '#' + id }); link.textContent = name;
+        var ref = nav.querySelector('a[href="#' + (cur && cur.id !== 'contact' ? cur.id : 'portfolio') + '"]');
+        if (ref) nav.insertBefore(link, ref.nextSibling); else nav.appendChild(link);
+        link.addEventListener('click', function (e) { e.preventDefault(); sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+      }
+      makeEditable(sec); dirty = true; select(sec);
+      sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      say('اتضاف قسم جديد وله زر في القايمة فوق. اكتب العنوان والنص.');
+    },
+    project: function () {
+      var g = document.querySelector('#projects .aq-grid');
+      if (!g) { say('مفيش قسم مشاريع.'); return; }
+      var n = String(g.children.length + 1); if (n.length < 2) n = '0' + n;
+      var c = el('div', { class: 'aq-card' }, '<span class="aq-num">' + n + '</span><h3>اسم المشروع</h3><p>وصف المشروع</p>');
+      g.appendChild(c); makeEditable(c); dirty = true; select(c);
+      c.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      say('اتضاف مشروع جديد. عدّل عليه.');
+    },
+    job: function () {
+      var l = document.querySelector('#experience .aq-list');
+      if (!l) { say('مفيش قسم خبرة.'); return; }
+      var c = el('article', { class: 'aq-card' }, '<div class="aq-card-top"><h3>المسمى الوظيفي</h3><span>من - الى</span></div><p class="aq-org">الشركة، البلد</p><ul><li>وصف المهمة</li></ul>');
+      l.appendChild(c); makeEditable(c); dirty = true; select(c);
+      c.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      say('اتضافت خبرة جديدة. عدّل عليها.');
+    }
+  };
+  var pickFor = 'replace';
+
+  function addMenu() {
+    var d = el('div', { id: 'aqa-dlg', 'data-aqa': '1' });
+    d.innerHTML = '<div><b>➕ تضيف ايه؟</b><p style="font-size:13px;margin:4px 0">لو اخترت عنصر قبلها، الاضافة بتبقى بعده.</p>' +
+      '<button data-a="text" style="width:46%">📝 نص</button><button data-a="image" style="width:46%">🖼 صورة من الموبايل</button>' +
+      '<button data-a="button" style="width:46%">🔘 زر / رابط</button><button data-a="section" style="width:46%">📑 قسم جديد</button>' +
+      '<button data-a="project" style="width:46%">🏗 مشروع جديد</button><button data-a="job" style="width:46%">💼 خبرة جديدة</button>' +
+      '<br><button data-a="x" style="background:#777">إلغاء</button></div>';
+    document.body.appendChild(d);
+    d.addEventListener('click', function (e) {
+      var a = e.target.getAttribute && e.target.getAttribute('data-a');
+      if (!a) return;
+      d.remove();
+      if (a !== 'x') ADD[a]();
+    });
+  }
+
   function select(n) {
     if (sel) sel.classList.remove('aq-sel');
     sel = n;
@@ -76,13 +179,11 @@
     active = true;
     css();
     document.body.classList.add('aq-editing');
-    document.querySelectorAll('.aq-page ' + TEXT.split(',').join(',.aq-page ')).forEach(function (n) {
-      if (n.closest('.aq-nav')) return;
-      n.setAttribute('contenteditable', 'true');
-    });
+    makeEditable(document);
     bar = el('div', { id: 'aqa-bar', 'data-aqa': '1' });
     bar.innerHTML =
       '<div id="aqa-msg"></div><div id="aqa-sel" style="margin:2px 4px;font-size:13px"></div>' +
+      '<button id="aqa-add" style="background:#e0572b;font-weight:bold;font-size:16px;width:96%">➕ إضافة (نص، صورة، زر، قسم، مشروع)</button><br>' +
       '<button id="aqa-par" class="x">⤴ العنصر الاكبر</button><button id="aqa-up" class="x">⬆</button><button id="aqa-dn" class="x">⬇</button>' +
       '<button id="aqa-dup">➕ نسخ/اضافة</button><button id="aqa-del" class="d">🗑 حذف</button>' +
       '<button id="aqa-img">🖼 صورة</button><button id="aqa-lnk">🔗 رابط</button><br>' +
@@ -105,6 +206,7 @@
     document.addEventListener('input', function (e) { if (active && !e.target.closest('[data-aqa]')) dirty = true; }, true);
     window.addEventListener('beforeunload', function (e) { if (active && dirty) { e.preventDefault(); e.returnValue = ''; } });
 
+    document.getElementById('aqa-add').onclick = addMenu;
     document.getElementById('aqa-par').onclick = function () {
       if (!sel) return;
       var p = sel.parentElement && sel.parentElement.closest(ITEMS);
@@ -136,7 +238,7 @@
       var v = prompt('الرابط (مثلا https://... او mailto:... او tel:+20...)', a.getAttribute('href') || '');
       if (v !== null) { a.setAttribute('href', v.trim()); dirty = true; }
     };
-    document.getElementById('aqa-img').onclick = function () { document.getElementById('aqa-file').click(); };
+    document.getElementById('aqa-img').onclick = function () { pickFor = 'replace'; document.getElementById('aqa-file').click(); };
     document.getElementById('aqa-file').onchange = function (e) { var f = e.target.files[0]; e.target.value = ''; if (f) loadImage(f); };
     document.getElementById('aqa-cv').onclick = function () { location.hash = location.hash === '#cv' ? '#admin' : '#cv'; select(null); };
     document.getElementById('aqa-key').onclick = function () { tokenDialog(function () { say('المفتاح اتحفظ.'); }); };
@@ -148,7 +250,23 @@
   }
 
   function loadImage(f) {
-    var img = sel.matches('img') ? sel : sel.querySelector('img');
+    var img = null;
+    if (pickFor === 'image') {
+      pickFor = 'replace';
+      var fig = el('figure', {}, '<img alt=""><figcaption><b>عنوان الصورة</b><span>وصف الصورة</span></figcaption>');
+      img = fig.querySelector('img');
+      if (sel && sel.closest('.aq-sheets')) {
+        var f0 = sel.closest('figure') || sel;
+        f0.parentNode.insertBefore(fig, f0.nextSibling); makeEditable(fig); select(fig);
+      } else {
+        var w = el('div', { class: 'aq-sheets' }); w.appendChild(fig);
+        insertAfterSel(w, function () { return document.querySelector('#portfolio'); });
+        select(fig);
+      }
+    } else {
+      if (!sel) return;
+      img = sel.matches('img') ? sel : sel.querySelector('img');
+    }
     if (!img) return;
     var r = new FileReader();
     r.onload = function () {
@@ -162,7 +280,7 @@
         pending[path] = url.split(',')[1];
         img.setAttribute('data-aq-pending', path);
         img.src = url; dirty = true;
-        say('الصورة اتغيرت. اضغط حفظ ونشر.');
+        img.alt = img.alt || 'صورة'; say('الصورة اتضافت/اتغيرت. اضغط حفظ ونشر.');
       };
       im.onerror = function () { say('مقدرتش اقرا الصورة دي.'); };
       im.src = r.result;
