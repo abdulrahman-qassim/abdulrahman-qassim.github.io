@@ -4,7 +4,7 @@
   var KEY = 'aq_gh_token';
   var ITEMS = 'li, .aq-tags span, .aq-card, figure, .aq-stats > div, .aq-btns > a, .aq-chip, .aq-sec, .aq-cv > *, img.aq-photo';
   var TEXT = 'h1,h2,h3,p,li,b,i,span,figcaption,a.aq-btn,.aq-cv-sub';
-  var VER = '3';
+  var VER = '4';
   var active = false, sel = null, pending = {}, bar, msg, dirty = false;
 
   function el(tag, attrs, html) {
@@ -327,10 +327,10 @@
     r.onload = function () {
       var im = new Image();
       im.onload = function () {
-        var max = 1800, w = im.width, h = im.height, k = Math.min(1, max / Math.max(w, h));
+        var max = 1600, w = im.width, h = im.height, k = Math.min(1, max / Math.max(w, h));
         var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
         c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-        var url = c.toDataURL('image/jpeg', 0.85);
+        var url = c.toDataURL('image/jpeg', 0.8);
         var path = 'images/up-' + Date.now() + '.jpg';
         pending[path] = url.split(',')[1];
         img.setAttribute('data-aq-pending', path);
@@ -354,6 +354,42 @@
     return fetch('https://api.github.com/repos/' + REPO + '/contents/' + path, opt);
   }
 
+  function hint(status, m) {
+    m = m || '';
+    if (status === 401) return 'المفتاح غلط او منتهي. اضغط "المفتاح" والصق واحد جديد.';
+    if (status === 403 || status === 404) return 'المفتاح مش واخد صلاحية على الموقع. لازم: Repository access = الموقع abdulrahman-qassim.github.io، وPermissions > Contents = Read and write.';
+    if (status === 413) return 'الملف كبير. جرّب صورة اصغر.';
+    if (status === 422) return 'GitHub رفض الطلب (' + m + ').';
+    if (status === 409) return 'تعارض في الحفظ. حدّث الصفحة وحاول تاني.';
+    if (status >= 500) return 'مشكلة مؤقتة من GitHub. حاول بعد شوية.';
+    return '';
+  }
+  async function ghError(r, what) {
+    var m = '';
+    try { m = (await r.json()).message || ''; } catch (e) {}
+    return new Error(what + ' (' + r.status + (m ? ': ' + m : '') + '). ' + hint(r.status, m));
+  }
+  async function putWithRetry(path, body, what) {
+    var last;
+    for (var i = 0; i < 3; i++) {
+      var r;
+      try { r = await api(path, { method: 'PUT', body: JSON.stringify(body) }); }
+      catch (e) { last = new Error(what + ': مفيش اتصال بالنت او GitHub مش بيرد. (' + (e.message || e) + ')'); await new Promise(function (x) { setTimeout(x, 1500 * (i + 1)); }); continue; }
+      if (r.ok) return r;
+      if (r.status === 409 || r.status >= 500) { last = await ghError(r, what); await new Promise(function (x) { setTimeout(x, 1500 * (i + 1)); }); continue; }
+      throw await ghError(r, what);
+    }
+    throw last;
+  }
+  async function checkAccess() {
+    var r = await fetch('https://api.github.com/repos/' + REPO, { headers: { Authorization: 'Bearer ' + tok(), Accept: 'application/vnd.github+json' } });
+    if (r.status === 401) throw new Error('المفتاح غلط او منتهي (401). اضغط "المفتاح" والصق واحد جديد.');
+    if (r.status === 404 || r.status === 403) throw new Error('المفتاح مش شايف الموقع (' + r.status + '). لازم تختار الموقع abdulrahman-qassim.github.io في Repository access، وContents = Read and write.');
+    if (!r.ok) throw await ghError(r, 'فحص المفتاح');
+    var j = await r.json();
+    if (j.permissions && j.permissions.push === false) throw new Error('المفتاح للقراءة بس. لازم Contents = Read and write.');
+  }
+
   function buildHtml(paths) {
     var c = document.documentElement.cloneNode(true);
     c.querySelectorAll('[data-aqa]').forEach(function (n) { n.remove(); });
@@ -364,6 +400,9 @@
     if (!c.querySelector('body').getAttribute('class')) c.querySelector('body').removeAttribute('class');
     c.querySelectorAll('img[data-aq-pending]').forEach(function (i) {
       var p = i.getAttribute('data-aq-pending'); i.setAttribute('src', p); i.removeAttribute('data-aq-pending'); paths.push(p);
+    });
+    c.querySelectorAll('img[data-aq-done]').forEach(function (i) {
+      i.setAttribute('src', i.getAttribute('data-aq-done')); i.removeAttribute('data-aq-done');
     });
     var home = c.querySelector('#home'), cv = c.querySelector('#cv');
     if (home) home.classList.remove('aq-hidden');
@@ -380,22 +419,21 @@
     var btn = document.getElementById('aqa-save'); btn.disabled = true;
     try {
       say('بحفظ...');
+      await checkAccess();
       var paths = [], html = buildHtml(paths);
       for (var i = 0; i < paths.length; i++) {
         var p = paths[i];
-        var r = await api(p, { method: 'PUT', body: JSON.stringify({ message: 'Add image from admin', content: pending[p], branch: BRANCH }) });
-        if (!r.ok) throw new Error('رفع الصورة فشل (' + r.status + ')');
+        say('برفع الصورة ' + (i + 1) + ' من ' + paths.length + '...');
+        await putWithRetry(p, { message: 'Add image from admin', content: pending[p], branch: BRANCH }, 'رفع الصورة فشل');
         delete pending[p];
         var im = document.querySelector('img[data-aq-pending="' + p + '"]');
-        if (im) { im.removeAttribute('data-aq-pending'); }
+        if (im) { im.removeAttribute('data-aq-pending'); im.setAttribute('data-aq-done', p); }
       }
+      say('بحفظ الصفحة...');
       var g = await api('index.html?ref=' + BRANCH);
-      if (g.status === 401 || g.status === 403) throw new Error('المفتاح غلط او منتهي. اضغط "المفتاح" والصق واحد جديد.');
-      if (!g.ok) throw new Error('مقدرتش اقرا الملف (' + g.status + ')');
+      if (!g.ok) throw await ghError(g, 'مقدرتش اقرا الصفحة');
       var sha = (await g.json()).sha;
-      var w = await api('index.html', { method: 'PUT', body: JSON.stringify({ message: 'Edit site from admin panel', content: b64(html), sha: sha, branch: BRANCH }) });
-      if (w.status === 404 || w.status === 403) throw new Error('المفتاح مالوش صلاحية الكتابة. لازم Contents: Read and write.');
-      if (!w.ok) throw new Error('الحفظ فشل (' + w.status + ')');
+      await putWithRetry('index.html', { message: 'Edit site from admin panel', content: b64(html), sha: sha, branch: BRANCH }, 'الحفظ فشل');
       dirty = false;
       say('اتحفظ ✅ الموقع هيتحدث خلال حوالي دقيقة (حدّث الصفحة بعدها).');
     } catch (e) {
