@@ -1,0 +1,241 @@
+/* Owner-only editor. Opens only at  <site>/#admin  and can only save with the owner's GitHub token. */
+(function () {
+  var REPO = 'abdulrahman-qassim/abdulrahman-qassim.github.io', BRANCH = 'main';
+  var KEY = 'aq_gh_token';
+  var ITEMS = 'li, .aq-tags span, .aq-card, figure, .aq-stats > div, .aq-btns > a, .aq-chip, .aq-sec, .aq-cv > *, img.aq-photo';
+  var TEXT = 'h1,h2,h3,p,li,b,i,span,figcaption,a.aq-btn,.aq-cv-sub';
+  var active = false, sel = null, pending = {}, bar, msg, dirty = false;
+
+  function el(tag, attrs, html) {
+    var e = document.createElement(tag);
+    for (var k in (attrs || {})) e.setAttribute(k, attrs[k]);
+    if (html) e.innerHTML = html;
+    return e;
+  }
+  function tok() { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
+
+  function css() {
+    var s = el('style', { 'data-aqa': '1' });
+    s.textContent =
+      '.aq-editing [contenteditable]{outline:1px dashed rgba(58,110,165,.55);outline-offset:2px;min-width:8px;cursor:text}' +
+      '.aq-editing .aq-sel{outline:3px solid #e0572b!important;outline-offset:3px}' +
+      '.aq-editing{padding-bottom:190px}' +
+      '#aqa-bar{position:fixed;left:0;right:0;bottom:0;z-index:99999;background:#181d30;color:#fff;font:14px/1.4 Arial,sans-serif;padding:10px;direction:rtl;box-shadow:0 -6px 24px rgba(0,0,0,.35)}' +
+      '#aqa-bar button{font:inherit;border:0;border-radius:10px;padding:9px 12px;margin:3px;background:#3a6ea5;color:#fff;cursor:pointer}' +
+      '#aqa-bar button.d{background:#b3261e}#aqa-bar button.g{background:#2e7d32}#aqa-bar button.x{background:#555}' +
+      '#aqa-bar button:disabled{opacity:.35}' +
+      '#aqa-msg{font-size:13px;color:#ffd9a0;min-height:18px;margin:2px 4px 4px}' +
+      '#aqa-dlg{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;direction:rtl;font:15px/1.6 Arial,sans-serif}' +
+      '#aqa-dlg div{background:#fff;color:#181d30;border-radius:16px;padding:20px;max-width:440px;width:90%}' +
+      '#aqa-dlg input{width:100%;padding:10px;margin:8px 0;border:1px solid #999;border-radius:8px;font-size:15px;direction:ltr}' +
+      '#aqa-dlg button{font:inherit;border:0;border-radius:10px;padding:9px 14px;margin:4px;background:#3a6ea5;color:#fff}';
+    document.head.appendChild(s);
+  }
+
+  function say(t) { if (msg) msg.textContent = t; }
+
+  function tokenDialog(cb) {
+    var d = el('div', { id: 'aqa-dlg', 'data-aqa': '1' });
+    d.innerHTML = '<div><b>وضع التعديل (لعبده بس)</b><p>الصق مفتاح GitHub مرة واحدة. بيتخزن في متصفحك انت بس.</p>' +
+      '<p style="font-size:13px">اعمل المفتاح من: github.com/settings/personal-access-tokens/new<br>Repository access: Only select repositories ← الموقع بس<br>Permissions ← Contents: Read and write</p>' +
+      '<input id="aqa-t" type="password" placeholder="github_pat_..." autocomplete="off"><button id="aqa-ok">حفظ ودخول</button><button id="aqa-no" style="background:#777">إلغاء</button></div>';
+    document.body.appendChild(d);
+    d.querySelector('#aqa-ok').onclick = function () {
+      var v = d.querySelector('#aqa-t').value.trim();
+      if (!v) return;
+      try { localStorage.setItem(KEY, v); } catch (e) {}
+      d.remove(); cb();
+    };
+    d.querySelector('#aqa-no').onclick = function () { d.remove(); history.replaceState(null, '', location.pathname); };
+  }
+
+  function select(n) {
+    if (sel) sel.classList.remove('aq-sel');
+    sel = n;
+    if (sel) sel.classList.add('aq-sel');
+    refresh();
+  }
+  function hasImg(n) { return n && (n.matches('img') || n.querySelector('img')); }
+  function refresh() {
+    var ids = ['aqa-up', 'aqa-dn', 'aqa-dup', 'aqa-del', 'aqa-par', 'aqa-img', 'aqa-lnk'];
+    ids.forEach(function (i) { document.getElementById(i).disabled = !sel; });
+    if (sel) {
+      document.getElementById('aqa-img').disabled = !hasImg(sel);
+      document.getElementById('aqa-lnk').disabled = !(sel.matches('a') || sel.querySelector('a'));
+    }
+    document.getElementById('aqa-sel').textContent = sel ? 'محدد: ' + (sel.tagName.toLowerCase()) : 'اضغط على اي عنصر لتحديده';
+  }
+
+  function pickNode(target) {
+    var n = target.closest ? target.closest(ITEMS) : null;
+    return n && !n.closest('[data-aqa]') ? n : null;
+  }
+
+  function enter() {
+    if (active) return;
+    active = true;
+    css();
+    document.body.classList.add('aq-editing');
+    document.querySelectorAll('.aq-page ' + TEXT.split(',').join(',.aq-page ')).forEach(function (n) {
+      if (n.closest('.aq-nav')) return;
+      n.setAttribute('contenteditable', 'true');
+    });
+    bar = el('div', { id: 'aqa-bar', 'data-aqa': '1' });
+    bar.innerHTML =
+      '<div id="aqa-msg"></div><div id="aqa-sel" style="margin:2px 4px;font-size:13px"></div>' +
+      '<button id="aqa-par" class="x">⤴ العنصر الاكبر</button><button id="aqa-up" class="x">⬆</button><button id="aqa-dn" class="x">⬇</button>' +
+      '<button id="aqa-dup">➕ نسخ/اضافة</button><button id="aqa-del" class="d">🗑 حذف</button>' +
+      '<button id="aqa-img">🖼 صورة</button><button id="aqa-lnk">🔗 رابط</button><br>' +
+      '<button id="aqa-save" class="g">💾 حفظ ونشر</button><button id="aqa-cv" class="x">CV / الرئيسية</button>' +
+      '<button id="aqa-key" class="x">المفتاح</button><button id="aqa-exit" class="x">خروج</button>' +
+      '<input id="aqa-file" type="file" accept="image/*" style="display:none">';
+    document.body.appendChild(bar);
+    msg = document.getElementById('aqa-msg');
+    refresh();
+    say('وضع التعديل شغال. اكتب مباشرة على النص.');
+
+    document.addEventListener('click', function (e) {
+      if (!active || e.target.closest('[data-aqa]')) return;
+      var a = e.target.closest('a');
+      if (a && e.target.closest('.aq-page')) e.preventDefault();
+      if (e.target.closest('.aq-nav')) return;
+      var n = pickNode(e.target);
+      if (n) select(n);
+    }, true);
+    document.addEventListener('input', function (e) { if (active && !e.target.closest('[data-aqa]')) dirty = true; }, true);
+    window.addEventListener('beforeunload', function (e) { if (active && dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+    document.getElementById('aqa-par').onclick = function () {
+      if (!sel) return;
+      var p = sel.parentElement && sel.parentElement.closest(ITEMS);
+      if (p) select(p);
+    };
+    document.getElementById('aqa-up').onclick = function () {
+      var p = sel && sel.previousElementSibling;
+      if (p) { sel.parentNode.insertBefore(sel, p); dirty = true; }
+    };
+    document.getElementById('aqa-dn').onclick = function () {
+      var n = sel && sel.nextElementSibling;
+      if (n) { sel.parentNode.insertBefore(n, sel); dirty = true; }
+    };
+    document.getElementById('aqa-dup').onclick = function () {
+      if (!sel) return;
+      var c = sel.cloneNode(true);
+      c.classList.remove('aq-sel');
+      if (c.id) c.removeAttribute('id');
+      sel.parentNode.insertBefore(c, sel.nextSibling);
+      dirty = true; select(c);
+      say('اتعمل نسخة. عدّل عليها.');
+    };
+    document.getElementById('aqa-del').onclick = function () {
+      if (!sel || !confirm('تحذف العنصر ده؟')) return;
+      var n = sel; select(null); n.remove(); dirty = true;
+    };
+    document.getElementById('aqa-lnk').onclick = function () {
+      var a = sel.matches('a') ? sel : sel.querySelector('a');
+      var v = prompt('الرابط (مثلا https://... او mailto:... او tel:+20...)', a.getAttribute('href') || '');
+      if (v !== null) { a.setAttribute('href', v.trim()); dirty = true; }
+    };
+    document.getElementById('aqa-img').onclick = function () { document.getElementById('aqa-file').click(); };
+    document.getElementById('aqa-file').onchange = function (e) { var f = e.target.files[0]; e.target.value = ''; if (f) loadImage(f); };
+    document.getElementById('aqa-cv').onclick = function () { location.hash = location.hash === '#cv' ? '#admin' : '#cv'; select(null); };
+    document.getElementById('aqa-key').onclick = function () { tokenDialog(function () { say('المفتاح اتحفظ.'); }); };
+    document.getElementById('aqa-exit').onclick = function () {
+      if (dirty && !confirm('في تعديلات مش محفوظة. تخرج من غير حفظ؟')) return;
+      dirty = false; location.href = location.pathname;
+    };
+    document.getElementById('aqa-save').onclick = save;
+  }
+
+  function loadImage(f) {
+    var img = sel.matches('img') ? sel : sel.querySelector('img');
+    if (!img) return;
+    var r = new FileReader();
+    r.onload = function () {
+      var im = new Image();
+      im.onload = function () {
+        var max = 1800, w = im.width, h = im.height, k = Math.min(1, max / Math.max(w, h));
+        var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        var url = c.toDataURL('image/jpeg', 0.85);
+        var path = 'images/up-' + Date.now() + '.jpg';
+        pending[path] = url.split(',')[1];
+        img.setAttribute('data-aq-pending', path);
+        img.src = url; dirty = true;
+        say('الصورة اتغيرت. اضغط حفظ ونشر.');
+      };
+      im.onerror = function () { say('مقدرتش اقرا الصورة دي.'); };
+      im.src = r.result;
+    };
+    r.readAsDataURL(f);
+  }
+
+  function b64(str) {
+    var bytes = new TextEncoder().encode(str), s = '';
+    for (var i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    return btoa(s);
+  }
+  function api(path, opt) {
+    opt = opt || {};
+    opt.headers = Object.assign({ Authorization: 'Bearer ' + tok(), Accept: 'application/vnd.github+json' }, opt.headers || {});
+    return fetch('https://api.github.com/repos/' + REPO + '/contents/' + path, opt);
+  }
+
+  function buildHtml(paths) {
+    var c = document.documentElement.cloneNode(true);
+    c.querySelectorAll('[data-aqa]').forEach(function (n) { n.remove(); });
+    c.querySelectorAll('[contenteditable]').forEach(function (n) { n.removeAttribute('contenteditable'); });
+    c.querySelectorAll('.aq-sel').forEach(function (n) { n.classList.remove('aq-sel'); });
+    c.querySelectorAll('[class=""]').forEach(function (n) { n.removeAttribute('class'); });
+    c.querySelector('body').classList.remove('aq-editing');
+    if (!c.querySelector('body').getAttribute('class')) c.querySelector('body').removeAttribute('class');
+    c.querySelectorAll('img[data-aq-pending]').forEach(function (i) {
+      var p = i.getAttribute('data-aq-pending'); i.setAttribute('src', p); i.removeAttribute('data-aq-pending'); paths.push(p);
+    });
+    var home = c.querySelector('#home'), cv = c.querySelector('#cv');
+    if (home) home.classList.remove('aq-hidden');
+    if (cv) cv.classList.add('aq-hidden');
+    c.querySelectorAll('.aq-nav a[href^="#"]').forEach(function (a) {
+      var id = a.getAttribute('href').slice(1);
+      if (id && id !== 'cv' && !c.querySelector('#' + id)) a.remove();
+    });
+    return '<!doctype html>\n' + c.outerHTML + '\n';
+  }
+
+  async function save() {
+    if (!tok()) { tokenDialog(save); return; }
+    var btn = document.getElementById('aqa-save'); btn.disabled = true;
+    try {
+      say('بحفظ...');
+      var paths = [], html = buildHtml(paths);
+      for (var i = 0; i < paths.length; i++) {
+        var p = paths[i];
+        var r = await api(p, { method: 'PUT', body: JSON.stringify({ message: 'Add image from admin', content: pending[p], branch: BRANCH }) });
+        if (!r.ok) throw new Error('رفع الصورة فشل (' + r.status + ')');
+        delete pending[p];
+        var im = document.querySelector('img[data-aq-pending="' + p + '"]');
+        if (im) { im.removeAttribute('data-aq-pending'); }
+      }
+      var g = await api('index.html?ref=' + BRANCH);
+      if (g.status === 401 || g.status === 403) throw new Error('المفتاح غلط او منتهي. اضغط "المفتاح" والصق واحد جديد.');
+      if (!g.ok) throw new Error('مقدرتش اقرا الملف (' + g.status + ')');
+      var sha = (await g.json()).sha;
+      var w = await api('index.html', { method: 'PUT', body: JSON.stringify({ message: 'Edit site from admin panel', content: b64(html), sha: sha, branch: BRANCH }) });
+      if (w.status === 404 || w.status === 403) throw new Error('المفتاح مالوش صلاحية الكتابة. لازم Contents: Read and write.');
+      if (!w.ok) throw new Error('الحفظ فشل (' + w.status + ')');
+      dirty = false;
+      say('اتحفظ ✅ الموقع هيتحدث خلال حوالي دقيقة (حدّث الصفحة بعدها).');
+    } catch (e) {
+      say('❌ ' + (e.message || e));
+    }
+    btn.disabled = false;
+  }
+
+  function start() {
+    if (location.hash !== '#admin' && !(active)) return;
+    if (!tok()) { tokenDialog(enter); } else enter();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  window.addEventListener('hashchange', function () { if (location.hash === '#admin') start(); });
+  window.__aqBuild = buildHtml; // for tests
+})();
