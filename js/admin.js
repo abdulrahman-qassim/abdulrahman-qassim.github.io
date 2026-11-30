@@ -15,7 +15,9 @@
   }
   function tok() { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
 
+  var cssDone = false;
   function css() {
+    if (cssDone) return; cssDone = true;
     var s = el('style', { 'data-aqa': '1' });
     s.textContent =
       '.aq-editing [contenteditable]{outline:1px dashed rgba(58,110,165,.55);outline-offset:2px;min-width:8px;cursor:text}' +
@@ -54,6 +56,7 @@
   }
 
   function tokenDialog(cb) {
+    css();
     var d = el('div', { id: 'aqa-dlg', 'data-aqa': '1' });
     d.innerHTML = '<div><b>مفتاح التعديل (مرة واحدة بس)</b>' +
       '<p style="font-size:14px;margin:6px 0">1) اضغط الزرار ده، واضغط Generate token في صفحة GitHub.<br>2) انسخ المفتاح (بيبدأ بـ github_pat_).<br>3) ارجع هنا والصقه واضغط تحقق.</p>' +
