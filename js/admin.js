@@ -6,7 +6,7 @@
   var KEY = 'aq_gh_token';
   var ITEMS = 'li, .aq-tags span, .aq-card, figure, .aq-stats > div, .aq-btns > a, .aq-chip, .aq-sec, .aq-cv > *, img.aq-photo';
   var TEXT = 'h1,h2,h3,p,li,b,i,span,figcaption,a.aq-btn,.aq-cv-sub';
-  var VER = '9';
+  var VER = '10';
   var active = false, sel = null, pending = {}, bar, msg, dirty = false;
 
   function el(tag, attrs, html) {
@@ -53,6 +53,59 @@
     });
   }
   function say(t) { if (msg) msg.textContent = t; }
+
+  function bldName(li) { var s = li.querySelector('.aq-bn'); return ((s ? s.textContent : li.textContent) || '').trim() || 'مبنى'; }
+  function bldShell(li) {
+    var sh = li.querySelector('.aq-sheets');
+    if (sh) return sh;
+    var nm = bldName(li);
+    li.innerHTML = '';
+    li.setAttribute('class', 'aq-bld'); li.removeAttribute('contenteditable');
+    var sp = el('span', { class: 'aq-bn' }); sp.textContent = nm; li.appendChild(sp);
+    sh = el('div', { class: 'aq-sheets' }); li.appendChild(sh);
+    makeEditable(li);
+    return sh;
+  }
+  /* يسأل الصورة تتحط/تتنقل في أي مبنى، ويرجّع li المبنى أو null */
+  function askBuilding(title) {
+    return new Promise(function (res) {
+      css();
+      var d = el('div', { id: 'aqa-dlg', 'data-aqa': '1' });
+      var inner = el('div');
+      var p = el('p', { style: 'font-size:15px;margin:4px 0 8px' });
+      p.textContent = title || 'الصورة تتحط في أي مبنى؟';
+      inner.appendChild(p);
+      document.querySelectorAll('#projects .aq-proj').forEach(function (proj) {
+        var h3 = proj.querySelector('h3');
+        var hd = el('div', { style: 'font-weight:bold;margin:10px 0 2px;font-size:14px' });
+        hd.textContent = h3 ? h3.textContent.trim() : 'مشروع';
+        inner.appendChild(hd);
+        proj.querySelectorAll('.aq-bldgs > li').forEach(function (li) {
+          var b = el('button', {}, '🏢 ' + bldName(li));
+          b.onclick = function () { d.remove(); res(li); };
+          inner.appendChild(b);
+        });
+        var nb = el('button', { style: 'background:#e0572b' }, '➕ مبنى جديد هنا');
+        nb.onclick = function () {
+          d.remove();
+          var ul = proj.querySelector('.aq-bldgs');
+          if (!ul) { ul = el('ul', { class: 'aq-bldgs' }); proj.appendChild(ul); }
+          var li = el('li', {}, 'اسم المبنى');
+          ul.appendChild(li); makeEditable(li); dirty = true; select(li); res(li);
+        };
+        inner.appendChild(nb);
+      });
+      if (!document.querySelector('#projects .aq-proj')) {
+        var e = el('p', { style: 'font-size:14px;color:#b3261e' });
+        e.textContent = 'مفيش مشاريع. اعمل مشروع الأول من زرار ➕ إضافة.';
+        inner.appendChild(e);
+      }
+      var no = el('button', { style: 'background:#777' }, 'إلغاء');
+      no.onclick = function () { d.remove(); res(null); };
+      inner.appendChild(no);
+      d.appendChild(inner); document.body.appendChild(d);
+    });
+  }
 
   var TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new?name=Portfolio+editor&description=Edit+my+portfolio+site+from+the+admin+panel&target_name=abdulrahman-qassim&expires_in=365&contents=write&metadata=read';
   function cleanToken(v) {
@@ -271,10 +324,11 @@
   }
   function hasImg(n) { return n && (n.matches('img') || n.querySelector('img')); }
   function refresh() {
-    var ids = ['aqa-up', 'aqa-dn', 'aqa-dup', 'aqa-del', 'aqa-par', 'aqa-img', 'aqa-lnk'];
+    var ids = ['aqa-up', 'aqa-dn', 'aqa-dup', 'aqa-del', 'aqa-par', 'aqa-img', 'aqa-move', 'aqa-lnk'];
     ids.forEach(function (i) { document.getElementById(i).disabled = !sel; });
     if (sel) {
       document.getElementById('aqa-img').disabled = !hasImg(sel);
+      document.getElementById('aqa-move').disabled = !sel.closest('.aq-sheets');
       document.getElementById('aqa-lnk').disabled = !(sel.matches('a') || sel.querySelector('a'));
     }
     document.getElementById('aqa-sel').textContent = (sel ? 'محدد: ' + (sel.tagName.toLowerCase()) : 'اضغط على اي عنصر لتحديده') + '  |  نسخة ' + VER;
@@ -298,7 +352,7 @@
       '<button id="aqa-add" style="background:#e0572b;font-weight:bold;font-size:16px;width:96%">➕ إضافة (نص، صورة، زر، قسم، مشروع)</button><br>' +
       '<button id="aqa-par" class="x">⤴ العنصر الاكبر</button><button id="aqa-up" class="x">⬆</button><button id="aqa-dn" class="x">⬇</button>' +
       '<button id="aqa-dup">➕ نسخ/اضافة</button><button id="aqa-del" class="d">🗑 حذف</button>' +
-      '<button id="aqa-img">🖼 صورة</button><button id="aqa-lnk">🔗 رابط</button><br>' +
+      '<button id="aqa-img">🖼 صورة</button><button id="aqa-move">↔ نقل لمبنى</button><button id="aqa-lnk">🔗 رابط</button><br>' +
       '<button id="aqa-save" class="g">💾 حفظ ونشر</button><button id="aqa-cv" class="x">CV / الرئيسية</button>' +
       '<button id="aqa-undo" class="x">↩ تراجع</button><button id="aqa-key" class="x">المفتاح</button><button id="aqa-exit" class="x">خروج</button>' +
       '<input id="aqa-file" type="file" accept="image/*" style="display:none">';
@@ -353,6 +407,15 @@
       if (v !== null) { a.setAttribute('href', v.trim()); dirty = true; }
     };
     document.getElementById('aqa-img').onclick = function () { pickFor = 'replace'; document.getElementById('aqa-file').click(); };
+    document.getElementById('aqa-move').onclick = async function () {
+      var fig = sel && (sel.matches('figure') ? sel : sel.closest('figure'));
+      if (!fig) { say('اختار صورة الاول (اضغط عليها) وبعدين اضغط نقل.'); return; }
+      var target = await askBuilding('تنقل الصورة لمبنى إيه؟');
+      if (!target) return;
+      var sh = bldShell(target);
+      sh.appendChild(fig); makeEditable(fig); select(fig); dirty = true;
+      say('الصورة اتنقلت لـ ' + bldName(target) + '. اضغط حفظ ونشر.');
+    };
     document.getElementById('aqa-file').onchange = function (e) { var f = e.target.files[0]; e.target.value = ''; if (f) loadImage(f); };
     document.getElementById('aqa-cv').onclick = function () { location.hash = location.hash === '#cv' ? '#admin' : '#cv'; select(null); };
     document.getElementById('aqa-key').onclick = function () { tokenDialog(function () { say('المفتاح اتحفظ.'); }); };
@@ -364,7 +427,7 @@
     document.getElementById('aqa-undo').onclick = undo;
   }
 
-  function loadImage(f) {
+  async function loadImage(f) {
     var img = null;
     if (pickFor === 'image') {
       pickFor = 'replace';
@@ -372,25 +435,18 @@
       img = fig.querySelector('img');
       var sh = sel && sel.matches('.aq-sec') ? sel.querySelector('.aq-sheets') : null;
       var bl = sel && !sel.closest('.aq-sheets') ? sel.closest('.aq-bldgs li') : null;
-      if (bl) {
-        sh = bl.querySelector('.aq-sheets');
-        if (!sh) {
-          var nm = bl.textContent.trim() || 'اسم المبنى';
-          bl.innerHTML = '';
-          bl.setAttribute('class', 'aq-bld'); bl.removeAttribute('contenteditable');
-          var sp = el('span', { class: 'aq-bn' }); sp.textContent = nm; bl.appendChild(sp);
-          sh = el('div', { class: 'aq-sheets' }); bl.appendChild(sh);
-          makeEditable(bl);
-        }
+      var inSheets = !!(sel && sel.closest('.aq-sheets'));
+      if (!bl && !sh && !inSheets) {
+        bl = await askBuilding();
+        if (!bl) { say('اتلغت. الصورة مااتضافتش.'); return; }
       }
+      if (bl) sh = bldShell(bl);
       if (sh) { sh.appendChild(fig); makeEditable(fig); select(fig); }
-      else if (sel && sel.closest('.aq-sheets')) {
+      else if (inSheets) {
         var f0 = sel.closest('figure') || sel;
         f0.parentNode.insertBefore(fig, f0.nextSibling); makeEditable(fig); select(fig);
       } else {
-        var w = el('div', { class: 'aq-sheets' }); w.appendChild(fig);
-        insertAfterSel(w, function () { return document.querySelector('#portfolio'); });
-        select(fig);
+        say('اعمل مبنى جوه مشروع الأول، وبعدين ضيف الصورة جواه.'); return;
       }
     } else {
       if (!sel) return;
