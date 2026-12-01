@@ -17,6 +17,14 @@
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   });
+
+  document.querySelectorAll('.aq-proj').forEach(function (p) {
+    if (p.querySelector('.aq-bldgs li')) p.classList.add('aq-has');
+    function tg() { if (!document.body.classList.contains('aq-editing') && p.classList.contains('aq-has')) p.classList.toggle('aq-open'); }
+    var b = p.querySelector('.aq-tg'), t = p.querySelector('h3');
+    if (b) b.addEventListener('click', tg);
+    if (t) t.addEventListener('click', tg);
+  });
   window.addEventListener('hashchange', route);
   route();
 })();
