@@ -6,7 +6,7 @@
   var KEY = 'aq_gh_token';
   var ITEMS = 'li, .aq-tags span, .aq-card, figure, .aq-stats > div, .aq-btns > a, .aq-chip, .aq-sec, .aq-cv > *, img.aq-photo';
   var TEXT = 'h1,h2,h3,p,li,b,i,span,figcaption,a.aq-btn,.aq-cv-sub';
-  var VER = '8';
+  var VER = '9';
   var active = false, sel = null, pending = {}, bar, msg, dirty = false;
 
   function el(tag, attrs, html) {
@@ -103,6 +103,7 @@
     root.querySelectorAll('.aq-page ' + TEXT.split(',').join(',.aq-page ')).forEach(function (n) { list.push(n); });
     list.forEach(function (n) {
       if (n.closest('.aq-nav') || n.closest('[data-aqa]')) return;
+      if (n.matches('li') && n.querySelector('.aq-sheets')) return;
       n.setAttribute('contenteditable', 'true');
     });
   }
@@ -370,6 +371,18 @@
       var fig = el('figure', {}, '<img alt=""><figcaption><b>عنوان الصورة</b><span>وصف الصورة</span></figcaption>');
       img = fig.querySelector('img');
       var sh = sel && sel.matches('.aq-sec') ? sel.querySelector('.aq-sheets') : null;
+      var bl = sel && !sel.closest('.aq-sheets') ? sel.closest('.aq-bldgs li') : null;
+      if (bl) {
+        sh = bl.querySelector('.aq-sheets');
+        if (!sh) {
+          var nm = bl.textContent.trim() || 'اسم المبنى';
+          bl.innerHTML = '';
+          bl.setAttribute('class', 'aq-bld'); bl.removeAttribute('contenteditable');
+          var sp = el('span', { class: 'aq-bn' }); sp.textContent = nm; bl.appendChild(sp);
+          sh = el('div', { class: 'aq-sheets' }); bl.appendChild(sh);
+          makeEditable(bl);
+        }
+      }
       if (sh) { sh.appendChild(fig); makeEditable(fig); select(fig); }
       else if (sel && sel.closest('.aq-sheets')) {
         var f0 = sel.closest('figure') || sel;
