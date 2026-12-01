@@ -1,10 +1,12 @@
 /* Owner-only editor. Opens only at  <site>/#admin  and can only save with the owner's GitHub token. */
 (function () {
+  if (window.__aqAdminLoaded) return;
+  window.__aqAdminLoaded = true;
   var REPO = 'abdulrahman-qassim/abdulrahman-qassim.github.io', BRANCH = 'main';
   var KEY = 'aq_gh_token';
   var ITEMS = 'li, .aq-tags span, .aq-card, figure, .aq-stats > div, .aq-btns > a, .aq-chip, .aq-sec, .aq-cv > *, img.aq-photo';
   var TEXT = 'h1,h2,h3,p,li,b,i,span,figcaption,a.aq-btn,.aq-cv-sub';
-  var VER = '6';
+  var VER = '8';
   var active = false, sel = null, pending = {}, bar, msg, dirty = false;
 
   function el(tag, attrs, html) {
@@ -35,6 +37,21 @@
     document.head.appendChild(s);
   }
 
+  function ask(msg, def, isPrompt) {
+    return new Promise(function (res) {
+      css();
+      var d = el('div', { id: 'aqa-dlg', 'data-aqa': '1' });
+      var inner = el('div');
+      var p = el('p', { style: 'font-size:15px;margin:4px 0 8px' }); p.textContent = msg; inner.appendChild(p);
+      var inp = null;
+      if (isPrompt) { inp = el('input', { type: 'text' }); inp.value = def || ''; inner.appendChild(inp); }
+      var ok = el('button', {}, 'تمام'), no = el('button', { style: 'background:#777' }, 'إلغاء');
+      inner.appendChild(ok); inner.appendChild(no); d.appendChild(inner); document.body.appendChild(d);
+      ok.onclick = function () { d.remove(); res(isPrompt ? inp.value : true); };
+      no.onclick = function () { d.remove(); res(isPrompt ? null : false); };
+      if (inp) inp.focus();
+    });
+  }
   function say(t) { if (msg) msg.textContent = t; }
 
   var TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new?name=Portfolio+editor&description=Edit+my+portfolio+site+from+the+admin+panel&target_name=abdulrahman-qassim&expires_in=365&contents=write&metadata=read';
@@ -114,8 +131,8 @@
       say('اتضاف نص جديد. اضغط عليه واكتب.');
     },
     image: function () { pickFor = 'image'; document.getElementById('aqa-file').click(); },
-    button: function () {
-      var url = prompt('رابط الزر (مثلا https://... او mailto:... او tel:+20...)', 'https://');
+    button: async function () {
+      var url = await ask('رابط الزر (مثلا https://... او mailto:... او tel:+20...)', 'https://', true);
       if (url === null) return;
       var a = el('a', { class: 'aq-btn aq-glass', href: url.trim() }, 'زر جديد');
       var wrap = sel && sel.matches('.aq-sec') ? sel.querySelector('.aq-btns') : null;
@@ -130,8 +147,8 @@
       }
       say('اتضاف زر. اضغط عليه واكتب الاسم، وزر 🔗 رابط يغيّر الرابط.');
     },
-    section: function () {
-      var name = prompt('اسم القسم الجديد (هيظهر في القايمة فوق)', 'قسم جديد');
+    section: async function () {
+      var name = await ask('اسم القسم الجديد (هيظهر في القايمة فوق)', 'قسم جديد', true);
       if (!name) return;
       var id = slug();
       var sec = el('section', { id: id, class: 'aq-sec' }, '<p class="aq-label"></p><h2></h2><p class="aq-lead">اكتب نص القسم هنا</p>');
@@ -156,10 +173,22 @@
       var g = document.querySelector('#projects .aq-grid');
       if (!g) { say('مفيش قسم مشاريع.'); return; }
       var n = String(g.children.length + 1); if (n.length < 2) n = '0' + n;
-      var c = el('div', { class: 'aq-card' }, '<span class="aq-num">' + n + '</span><h3>اسم المشروع</h3><p>وصف المشروع</p>');
+      var c = el('div', { class: 'aq-card' }, '<span class="aq-num">' + n + '</span><h3>اسم المشروع</h3><p>وصف المشروع</p><button type="button" class="aq-tg">Buildings</button><ul class="aq-bldgs"><li>اسم المبنى</li></ul>');
+      c.classList.add('aq-proj');
       g.appendChild(c); makeEditable(c); dirty = true; select(c);
       c.scrollIntoView({ behavior: 'smooth', block: 'center' });
       say('اتضاف مشروع جديد. عدّل عليه.');
+    },
+    building: function () {
+      var p = sel && sel.closest('.aq-proj');
+      if (!p) { say('اختار مشروع الاول (اضغط عليه) وبعدين اضغط مبنى جديد.'); return; }
+      var ul = p.querySelector('.aq-bldgs');
+      if (!ul) { ul = el('ul', { class: 'aq-bldgs' }); p.appendChild(ul); }
+      if (!p.querySelector('.aq-tg')) { var tb = el('button', { type: 'button', class: 'aq-tg' }, 'Buildings'); p.insertBefore(tb, ul); }
+      var li = el('li', {}, 'اسم المبنى');
+      if (sel && sel.matches('li') && sel.parentNode === ul) ul.insertBefore(li, sel.nextSibling); else ul.appendChild(li);
+      makeEditable(li); dirty = true; select(li);
+      say('اتضاف مبنى جديد. اكتب اسمه.');
     },
     skill: function () {
       var g = document.querySelector('#skills .aq-grid');
@@ -222,7 +251,7 @@
     d.innerHTML = '<div><b>➕ تضيف ايه؟</b><p style="font-size:13px;margin:4px 0">لو اخترت عنصر قبلها، الاضافة بتبقى بعده.</p>' +
       '<button data-a="text" style="width:46%">📝 نص</button><button data-a="image" style="width:46%">🖼 صورة من الموبايل</button>' +
       '<button data-a="button" style="width:46%">🔘 زر / رابط</button><button data-a="section" style="width:46%">📑 قسم جديد</button>' +
-      '<button data-a="project" style="width:46%">🏗 مشروع جديد</button><button data-a="job" style="width:46%">💼 خبرة جديدة</button>' +
+      '<button data-a="project" style="width:46%">🏗 مشروع جديد</button><button data-a="building" style="width:46%">🏢 مبنى جديد (جوه مشروع)</button><button data-a="job" style="width:46%">💼 خبرة جديدة</button>' +
       '<br><button data-a="x" style="background:#777">إلغاء</button></div>';
     document.body.appendChild(d);
     d.addEventListener('click', function (e) {
@@ -312,21 +341,22 @@
       dirty = true; select(c); ensureSecAdds();
       say('اتعمل نسخة. عدّل عليها.');
     };
-    document.getElementById('aqa-del').onclick = function () {
-      if (!sel || !confirm('تحذف العنصر ده؟')) return;
+    document.getElementById('aqa-del').onclick = async function () {
+      if (!sel) return;
+      if (!(await ask('تحذف العنصر ده؟'))) return;
       var n = sel; select(null); n.remove(); dirty = true;
     };
-    document.getElementById('aqa-lnk').onclick = function () {
+    document.getElementById('aqa-lnk').onclick = async function () {
       var a = sel.matches('a') ? sel : sel.querySelector('a');
-      var v = prompt('الرابط (مثلا https://... او mailto:... او tel:+20...)', a.getAttribute('href') || '');
+      var v = await ask('الرابط (مثلا https://... او mailto:... او tel:+20...)', a.getAttribute('href') || '', true);
       if (v !== null) { a.setAttribute('href', v.trim()); dirty = true; }
     };
     document.getElementById('aqa-img').onclick = function () { pickFor = 'replace'; document.getElementById('aqa-file').click(); };
     document.getElementById('aqa-file').onchange = function (e) { var f = e.target.files[0]; e.target.value = ''; if (f) loadImage(f); };
     document.getElementById('aqa-cv').onclick = function () { location.hash = location.hash === '#cv' ? '#admin' : '#cv'; select(null); };
     document.getElementById('aqa-key').onclick = function () { tokenDialog(function () { say('المفتاح اتحفظ.'); }); };
-    document.getElementById('aqa-exit').onclick = function () {
-      if (dirty && !confirm('في تعديلات مش محفوظة. تخرج من غير حفظ؟')) return;
+    document.getElementById('aqa-exit').onclick = async function () {
+      if (dirty && !(await ask('في تعديلات مش محفوظة. تخرج من غير حفظ؟'))) return;
       dirty = false; location.href = location.pathname;
     };
     document.getElementById('aqa-save').onclick = save;
@@ -422,6 +452,8 @@
     c.querySelectorAll('[data-aqa]').forEach(function (n) { n.remove(); });
     c.querySelectorAll('[contenteditable]').forEach(function (n) { n.removeAttribute('contenteditable'); });
     c.querySelectorAll('.aq-sel').forEach(function (n) { n.classList.remove('aq-sel'); });
+    c.querySelectorAll('.aq-proj').forEach(function (n) { n.classList.remove('aq-open'); n.classList.remove('aq-has'); });
+    c.querySelectorAll('script[src^="js/admin.js?t="]').forEach(function (n) { if (!n.previousElementSibling || true) n.remove(); });
     c.querySelectorAll('[class=""]').forEach(function (n) { n.removeAttribute('class'); });
     c.querySelector('body').classList.remove('aq-editing');
     if (!c.querySelector('body').getAttribute('class')) c.querySelector('body').removeAttribute('class');
@@ -481,7 +513,7 @@
       if (cs.length < 2) throw new Error('مفيش نسخة قبل دي للتراجع.');
       if (!/Edit site from admin panel/.test(cs[0].commit.message)) throw new Error('اخر نسخة منشورة مش من لوحة التعديل، فمفيش تعديل ليك للتراجع عنه.');
       var when = new Date(cs[1].commit.author.date).toLocaleString('ar-EG');
-      if (!confirm('هترجع الموقع للنسخة اللي قبل اخر حفظ (' + when + '). الصور المرفوعة هتفضل في الملفات. تكمل؟')) { say('اتلغى.'); btn.disabled = false; return; }
+      if (!(await ask('هترجع الموقع للنسخة اللي قبل اخر حفظ (' + when + '). الصور المرفوعة هتفضل في الملفات. تكمل؟'))) { say('اتلغى.'); btn.disabled = false; return; }
       var old = await api('index.html?ref=' + cs[1].sha);
       if (!old.ok) throw await ghError(old, 'مقدرتش اقرا النسخة القديمة');
       var oj = await old.json();
