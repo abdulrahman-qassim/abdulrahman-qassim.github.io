@@ -4,9 +4,9 @@
   window.__aqAdminLoaded = true;
   var REPO = 'abdulrahman-qassim/abdulrahman-qassim.github.io', BRANCH = 'main';
   var KEY = 'aq_gh_token';
-  var ITEMS = 'li, .aq-tags span, .aq-card, figure, .aq-stats > div, .aq-btns > a, .aq-chip, .aq-sec, .aq-cv > *, img.aq-photo';
+  var ITEMS = 'li, .aq-tags span, .aq-card, figure, .aq-stats > div, .aq-btns > a, .aq-chip, .aq-sec, .aq-cv > *, img.aq-photo, p.aq-lead';
   var TEXT = 'h1,h2,h3,p,li,b,i,span,figcaption,a.aq-btn,.aq-cv-sub';
-  var VER = '10';
+  var VER = '11';
   var active = false, sel = null, pending = {}, bar, msg, dirty = false;
 
   function el(tag, attrs, html) {
