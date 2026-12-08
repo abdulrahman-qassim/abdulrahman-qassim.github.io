@@ -6,7 +6,7 @@
   var KEY = 'aq_gh_token';
   var ITEMS = 'li, .aq-tags span, .aq-card, figure, .aq-stats > div, .aq-btns > a, .aq-chip, .aq-sec, .aq-cv > *, img.aq-photo, p.aq-lead';
   var TEXT = 'h1,h2,h3,p,li,b,i,span,figcaption,a.aq-btn,.aq-cv-sub';
-  var VER = '11';
+  var VER = '12';
   var active = false, sel = null, pending = {}, bar, msg, dirty = false;
 
   function el(tag, attrs, html) {
@@ -352,10 +352,10 @@
       '<button id="aqa-add" style="background:#e0572b;font-weight:bold;font-size:16px;width:96%">➕ إضافة (نص، صورة، زر، قسم، مشروع)</button><br>' +
       '<button id="aqa-par" class="x">⤴ العنصر الاكبر</button><button id="aqa-up" class="x">⬆</button><button id="aqa-dn" class="x">⬇</button>' +
       '<button id="aqa-dup">➕ نسخ/اضافة</button><button id="aqa-del" class="d">🗑 حذف</button>' +
-      '<button id="aqa-img">🖼 صورة</button><button id="aqa-move">↔ نقل لمبنى</button><button id="aqa-lnk">🔗 رابط</button><br>' +
+      '<button id="aqa-img">🖼 صورة</button><button id="aqa-move">↔ نقل لمبنى</button><button id="aqa-lnk">🔗 رابط</button><button id="aqa-pdf" class="x">📄 ملف الـ CV</button><br>' +
       '<button id="aqa-save" class="g">💾 حفظ ونشر</button><button id="aqa-cv" class="x">CV / الرئيسية</button>' +
       '<button id="aqa-undo" class="x">↩ تراجع</button><button id="aqa-key" class="x">المفتاح</button><button id="aqa-exit" class="x">خروج</button>' +
-      '<input id="aqa-file" type="file" accept="image/*" style="display:none">';
+      '<input id="aqa-file" type="file" accept="image/*" style="display:none"><input id="aqa-pdf-file" type="file" accept="application/pdf,.pdf" style="display:none">';
     document.body.appendChild(bar);
     msg = document.getElementById('aqa-msg');
     refresh();
@@ -417,6 +417,8 @@
       say('الصورة اتنقلت لـ ' + bldName(target) + '. اضغط حفظ ونشر.');
     };
     document.getElementById('aqa-file').onchange = function (e) { var f = e.target.files[0]; e.target.value = ''; if (f) loadImage(f); };
+    document.getElementById('aqa-pdf').onclick = function () { document.getElementById('aqa-pdf-file').click(); };
+    document.getElementById('aqa-pdf-file').onchange = function (e) { var f = e.target.files[0]; e.target.value = ''; if (f) putPdf(f); };
     document.getElementById('aqa-cv').onclick = function () { location.hash = location.hash === '#cv' ? '#admin' : '#cv'; select(null); };
     document.getElementById('aqa-key').onclick = function () { tokenDialog(function () { say('المفتاح اتحفظ.'); }); };
     document.getElementById('aqa-exit').onclick = async function () {
@@ -600,6 +602,31 @@
       say('❌ ' + (e.message || e));
     }
     btn.disabled = false;
+  }
+
+  function pdfB64(f) {
+    return new Promise(function (res, rej) {
+      var r = new FileReader();
+      r.onload = function () { res(String(r.result).split(',')[1] || ''); };
+      r.onerror = function () { rej(new Error('مقدرتش اقرا الملف.')); };
+      r.readAsDataURL(f);
+    });
+  }
+  async function putPdf(f) {
+    if (!tok()) { tokenDialog(function () { say('المفتاح اتحفظ. اضغط زرار الـ CV تاني.'); }); return; }
+    if (!/\.pdf$/i.test(f.name) && !(f.type || '').match(/pdf/)) { say('اختار ملف PDF.'); return; }
+    if (f.size > 12 * 1024 * 1024) { say('الملف كبير. اقصى حجم ١٢ ميجا.'); return; }
+    var path = 'files/Abdulrahman-Qassim-CV.pdf';
+    say('برفع ملف الـ CV...');
+    try {
+      var sha = null;
+      var g = await api(path + '?ref=' + BRANCH);
+      if (g.ok) { try { sha = (await g.json()).sha; } catch (e) {} }
+      var body = { message: 'Update CV PDF from admin panel', content: await pdfB64(f), branch: BRANCH };
+      if (sha) body.sha = sha;
+      await putWithRetry(path, body, 'رفع الـ CV فشل');
+      say('ملف الـ CV اترفع ✅ الموقع هيتحدث خلال دقيقة. لو الزرار لسه بيحمّل القديم، حدّث الصفحة بعد شوية.');
+    } catch (e) { say('❌ ' + (e.message || e)); }
   }
 
   function start() {
